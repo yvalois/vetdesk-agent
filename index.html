@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VetDesk · Front desk simulator</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f4f2e9; color: #153d36; font: 16px/1.5 "Avenir Next","Segoe UI",sans-serif }
+  main { width: min(1040px,92%); margin: 4vh auto }
+  header, form, nav, section div { display: flex; gap: 10px; align-items: center }
+  header { margin-bottom: 28px; font-weight: 700; font-size: 24px; letter-spacing: -1px }
+  a, button { color: inherit; font: 600 14px "Segoe UI",sans-serif; letter-spacing: normal }
+  a, #reset { margin-left: auto }
+  article { display: grid; grid-template-columns: 2fr 1fr; overflow: hidden; border: 1px solid #cad5c9; border-radius: 24px; background: white }
+  section, aside { padding: clamp(18px,3vw,36px); min-width: 0 }
+  h1 { font: 400 clamp(26px,3vw,37px) Georgia,serif; letter-spacing: -1px; margin: 0 }
+  button, input { padding: 10px 14px; border-radius: 24px; border: 1px solid #becdc2; background: transparent }
+  button { cursor: pointer }
+  button:hover { background: #e8f3e4 }
+  button:disabled { opacity: .5; cursor: wait }
+  #log { height: clamp(225px,36vh,420px); overflow-y: auto; margin: 24px 0; padding-right: 4px }
+  p { width: fit-content; max-width: 88%; border-radius: 17px 17px 17px 3px; background: #edf3ec; margin: 0 0 12px; padding: 13px 18px; overflow-wrap: anywhere }
+  .mine, form button, aside { background: #153d36; color: white }
+  .mine { margin-left: auto; border-radius: 17px 17px 3px 17px }
+  nav { flex-wrap: wrap; gap: 6px; margin-bottom: 14px }
+  nav button { font-size: 13px; padding: 8px 12px }
+  input { flex: 1; min-width: 0; font: inherit; color: inherit; padding-left: 18px }
+  form button { padding: 13px 21px; border: 0 }
+  form button:hover { background: #226956 }
+  aside h2 { font: 28px Georgia,serif; margin: 18px 0 }
+  small { font: 600 12px Consolas,monospace; text-transform: uppercase; letter-spacing: 1.5px; color: #fddd88 }
+  dl { margin: 0 0 20px }
+  dt { border-top: 1px solid #416359; padding-top: 12px; font-size: 14px; color: #c3dad1 }
+  dd { margin: 0 0 12px; font: 18px/1.65 Consolas,monospace; color: #fff3cd }
+  footer { color: #526b62; font-size: 14px; margin: 16px 0 }
+  @media(max-width: 740px) { article { display: block } main { margin: 18px auto } dl { display: grid; grid-template-columns: 40% 60% } dt { border: none; padding: 0 } }
+</style>
+<main>
+<header>
+  <svg width="44" height="44" viewBox="0 0 48 48" aria-hidden="true">
+    <rect width="48" height="48" rx="15" fill="#f6cd6b"/>
+    <path d="M12 25Q6 32 5 22L10 9Q13 7 19 13Q24 11 29 13Q35 7 38 9L43 22Q42 32 36 25Q39 40 24 40Q9 40 12 25Z" fill="white" stroke="#153d36" stroke-width="2.4"/>
+    <path fill="#153d36" d="M15 22a2 2 0 1 0 4 0a2 2 0 1 0-4 0M29 22a2 2 0 1 0 4 0a2 2 0 1 0-4 0M20 28q4-2 8 0q-4 9-8 0"/>
+  </svg>
+  VetDesk <a href="/docs">API docs ↗</a>
+</header>
+<article>
+  <section>
+    <div><h1>Clinic reception</h1><button id="reset">New chat</button></div>
+    <div id="log" role="log" style="display:block"><p>Hi! I can check prices, share our hours or route a request to the team. What would you like to try?</p></div>
+    <nav aria-label="Try a message"><button>Dog checkup</button><button>And for a cat?</button><button>Opening hours</button><button>Talk to staff</button></nav>
+    <form><input required maxlength="500" aria-label="Message" placeholder="Ask the front desk…" autocomplete="off"><button>Send ↑</button></form>
+  </section>
+  <aside aria-live="polite">
+    <small>● Local simulation</small><h2>Agent state</h2>
+    <dl><dt>Last tool</dt><dd>Ready</dd><dt>Pet</dt><dd>—</dd><dt>Service</dt><dd>—</dd><dt>Staff request</dt><dd>None</dd></dl>
+    Try “Dog checkup”, then “And for a cat?” to see which details carry over.
+  </aside>
+</article>
+<footer>Fictional data only. No medical advice or live staff. For medical concerns, contact a veterinarian directly.</footer>
+</main>
+<script>
+  const input = document.querySelector("input"), log = document.querySelector("#log");
+  let session = null;
+  function bubble(text, sender) {
+    const entry = document.createElement("p");
+    entry.className = sender;
+    entry.textContent = text;
+    log.append(entry);
+    log.scrollTop = log.scrollHeight;
+  }
+  async function send(message) {
+    if (!message.trim() || input.disabled) return;
+    const controls = document.querySelectorAll("button,input");
+    controls.forEach(c => c.disabled = true);
+    bubble(message, "mine");
+    try {
+      const response = await fetch("/chat", { method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({message, session_id: session}) });
+      if (!response.ok) throw new Error(response.status);
+      const data = await response.json();
+      session = data.session_id;
+      const fields = [data.tool, data.pet || "—", data.service || "—", data.ticket || "None"];
+      document.querySelectorAll("dd").forEach((el, i) => el.textContent = fields[i]);
+      bubble(data.reply, "desk");
+      input.value = "";
+    } catch (error) {
+      bubble(error.message === "404" ? "Session expired. Start a new chat." : "Request failed. Please try again.", "desk");
+    } finally {
+      controls.forEach(c => c.disabled = false);
+      input.focus({preventScroll:true});
+    }
+  }
+  document.querySelector("form").onsubmit = e => { e.preventDefault(); send(input.value); };
+  document.querySelectorAll("nav button").forEach(b => b.onclick = () => send(b.textContent));
+  document.querySelector("#reset").onclick = () => location.reload();
+</script>
+</html>
